@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/senentry.png" alt="senentry mascot" width="220" />
+</p>
+
 # senentry
 
 A **GTK4 + libadwaita** pinentry replacement for **GnuPG**, **YubiKey / OpenPGP smartcards**, and **SSH** authentication.
