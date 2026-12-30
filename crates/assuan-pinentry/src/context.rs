@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn parses_yubikey_smartcard_description() {
-        let desc = "Please unlock the card\n\nNumber: 0006 12345678\nHolder: Jonas Example\n[sigs done: 42]";
+        let desc = "Please unlock the card\n\nNumber: 0006 12345678\nHolder: Senentry Example\n[sigs done: 42]";
         let ctx = parse_context(&ContextInput {
             description: Some(desc),
             prompt: Some("PIN:"),
@@ -655,7 +655,7 @@ mod tests {
         assert!(ctx
             .primary_fields
             .iter()
-            .any(|f| f.label == "Holder" && f.value == "Jonas Example"));
+            .any(|f| f.label == "Holder" && f.value == "Senentry Example"));
         assert!(ctx
             .detail_fields
             .iter()
@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn parses_openpgp_key_description() {
-        let desc = "Please enter the passphrase to unlock the OpenPGP secret key:\n\"Jonas Example <jonas@example.com>\"\n4096-bit RSA key, ID 1234567890ABCDEF,\ncreated 2023-01-15 (main key ID 1122334455667788).";
+        let desc = "Please enter the passphrase to unlock the OpenPGP secret key:\n\"Senentry Example <senentry@example.com>\"\n4096-bit RSA key, ID 1234567890ABCDEF,\ncreated 2023-01-15 (main key ID 1122334455667788).";
         let ctx = parse_context(&ContextInput {
             description: Some(desc),
             prompt: Some("Passphrase:"),
@@ -679,7 +679,7 @@ mod tests {
         assert!(ctx
             .primary_fields
             .iter()
-            .any(|f| f.label == "Identity" && f.value == "Jonas Example <jonas@example.com>"));
+            .any(|f| f.label == "Identity" && f.value == "Senentry Example <senentry@example.com>"));
         assert!(ctx
             .primary_fields
             .iter()

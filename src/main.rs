@@ -141,7 +141,7 @@ fn run_demo(mode: &str, force_tty: bool) -> ExitCode {
             let ctx = parse_context(&ContextInput {
                 title: Some("Sign Git Commit"),
                 description: Some(
-                    "Allow signing commit on branch main with your hardware security key?\n\nNumber: 0006 12345678\nHolder: Jonas Example",
+                    "Allow signing commit on branch main with your hardware security key?\n\nNumber: 0006 12345678\nHolder: Senentry Example",
                 ),
                 owner: owner.as_ref(),
                 is_confirm: true,
@@ -159,7 +159,7 @@ fn run_demo(mode: &str, force_tty: bool) -> ExitCode {
             println!("Demo result: {res:?}");
         }
         "gpg" => {
-            let desc = "Please enter the passphrase to unlock the OpenPGP secret key:\n\"Jonas Example <jonas@example.com>\"\n4096-bit RSA key, ID 8F4A2B9C10D3E571,\ncreated 2024-03-18 (main key ID 1122334455667788).";
+            let desc = "Please enter the passphrase to unlock the OpenPGP secret key:\n\"Senentry Example <senentry@example.com>\"\n4096-bit RSA key, ID 8F4A2B9C10D3E571,\ncreated 2024-03-18 (main key ID 1122334455667788).";
             let ctx = parse_context(&ContextInput {
                 description: Some(desc),
                 prompt: Some("Passphrase:"),
@@ -205,7 +205,7 @@ fn run_demo(mode: &str, force_tty: bool) -> ExitCode {
             print_demo_pin_result(frontend.get_pin(&req, None, None));
         }
         "repeat" => {
-            let desc = "Please enter a new passphrase for the OpenPGP key:\n\"Jonas Example <jonas@example.com>\"";
+            let desc = "Please enter a new passphrase for the OpenPGP key:\n\"Senentry Example <senentry@example.com>\"";
             let ctx = parse_context(&ContextInput {
                 title: Some("Set New Passphrase"),
                 description: Some(desc),
@@ -229,7 +229,7 @@ fn run_demo(mode: &str, force_tty: bool) -> ExitCode {
             print_demo_pin_result(frontend.get_pin(&req, None, Some(&mut quality)));
         }
         "error" => {
-            let desc = "Please unlock the card\n\nNumber: 0006 12345678\nHolder: Jonas Example\n[sigs done: 128]";
+            let desc = "Please unlock the card\n\nNumber: 0006 12345678\nHolder: Senentry Example\n[sigs done: 128]";
             let err = "Bad PIN (try 3 of 3)";
             let ctx = parse_context(&ContextInput {
                 description: Some(desc),
@@ -254,7 +254,7 @@ fn run_demo(mode: &str, force_tty: bool) -> ExitCode {
         }
         _ => {
             // Default: YubiKey / OpenPGP Smartcard unlock
-            let desc = "Please unlock the card\n\nNumber: 0006 12345678\nHolder: Jonas Example\n[sigs done: 128]";
+            let desc = "Please unlock the card\n\nNumber: 0006 12345678\nHolder: Senentry Example\n[sigs done: 128]";
             let ctx = parse_context(&ContextInput {
                 description: Some(desc),
                 prompt: Some("PIN:"),

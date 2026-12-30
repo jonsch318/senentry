@@ -706,7 +706,7 @@ mod tests {
     fn assuan_getpin_yubikey_session() {
         let script = "\
 OPTION ttyname=/dev/pts/1\n\
-SETDESC Please unlock the card%0A%0ANumber: 0006 12345678%0AHolder: Jonas\n\
+SETDESC Please unlock the card%0A%0ANumber: 0006 12345678%0AHolder: Senentry\n\
 SETPROMPT PIN:\n\
 SETOK _Unlock\n\
 GETPIN\n\
