@@ -1,12 +1,11 @@
 # senentry
 
-A fast, secure, modern **GTK4 + libadwaita** pinentry replacement written in Rust for **GnuPG**, **YubiKey / OpenPGP smartcards**, and **SSH** authentication.
-
-Designed as a drop-in replacement for `pinentry-gnome3` with a clean GNOME HIG interface, structured key/card metadata, caller process verification, and defense-in-depth memory hygiene.
+A **GTK4 + libadwaita** pinentry replacement for **GnuPG**, **YubiKey / OpenPGP smartcards**, and **SSH** authentication.
+Designed as a replacement for `pinentry-gnome3` with a better interface and maybe more inforamtion.
 
 ## Features
 
-- **Modern GTK4 & libadwaita UI**: Built on GTK 4.18+ / libadwaita 1.7+ (`adw::Window`, `adw::PasswordEntryRow`, `.boxed-list` metadata cards, automatic light/dark theme following `AdwStyleManager`).
+- **Modern GTK4 & libadwaita UI**
 - **Rich Context & Information Display**:
   - Automatically parses `gpg-agent` descriptions for **YubiKey / Smartcards** (card serial, holder, signature counter), **OpenPGP keys** (identity/email, algorithm & bit length, key ID, creation date, keygrip), and **SSH keys** (SHA256 fingerprint, card serial).
   - Resolves `OPTION owner=<pid>/<uid>/<host>` via `/proc` so you can verify **which application** (`git`, `ssh`, `gpg`, etc.) triggered the prompt.
@@ -90,4 +89,4 @@ senentry --demo confirm   # 3-button confirmation dialog
 
 ## License
 
-Dual-licensed under MIT or Apache-2.0.
+MIT License. See LICENSE
