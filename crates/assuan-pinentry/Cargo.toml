@@ -1,0 +1,16 @@
+[package]
+name = "assuan-pinentry"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Reusable Assuan pinentry protocol server, codec, context parser, and zeroized secret buffer for GnuPG, YubiKey, and SSH"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["assuan", "pinentry", "gpg", "gnupg", "security"]
+categories = ["cryptography", "network-programming", "authentication"]
+
+[dependencies]
+zeroize = { version = "1.8", features = ["derive"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

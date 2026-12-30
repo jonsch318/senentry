@@ -1,17 +1,14 @@
-mod assuan;
-mod context;
 mod security;
 mod tty;
 mod ui;
 
 use std::env;
-use std::io;
 use std::process::ExitCode;
 
-use crate::assuan::{
-    ConfirmRequest, PinRequest, PinResult, PinentryFrontend, SessionState, run_server,
+use assuan_pinentry::{
+    CallerInfo, ConfirmRequest, ContextInput, PinRequest, PinResult, PinentryFrontend, ServerInfo,
+    SessionState, estimate_passphrase_quality, parse_context, run_stdio,
 };
-use crate::context::{CallerInfo, ContextInput, parse_context};
 use crate::ui::HybridFrontend;
 
 struct CliOptions {
@@ -228,7 +225,7 @@ fn run_demo(mode: &str, force_tty: bool) -> ExitCode {
                 quality_bar_tooltip: Some("Estimated passphrase strength".to_string()),
                 timeout_secs: 0,
             };
-            let mut quality = |s: &str| security::estimate_passphrase_quality(s);
+            let mut quality = |s: &str| estimate_passphrase_quality(s);
             print_demo_pin_result(frontend.get_pin(&req, None, Some(&mut quality)));
         }
         "error" => {
@@ -319,11 +316,10 @@ fn main() -> ExitCode {
         return run_demo(&demo_mode, opts.force_tty);
     }
 
-    let stdin = io::stdin();
-    let stdout = io::stdout();
+    let server_info = ServerInfo::new("senentry", env!("CARGO_PKG_VERSION"), "senentry-gtk4");
     let mut frontend = HybridFrontend::new(opts.force_tty);
 
-    if let Err(err) = run_server(stdin.lock(), stdout.lock(), opts.session, &mut frontend) {
+    if let Err(err) = run_stdio(&server_info, opts.session, &mut frontend) {
         eprintln!("senentry: protocol I/O error: {err}");
         return ExitCode::FAILURE;
     }

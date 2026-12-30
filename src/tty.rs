@@ -2,8 +2,9 @@ use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 
-use crate::assuan::{ConfirmRequest, ConfirmResult, MessageRequest, PinRequest, PinResult};
-use crate::security::SecureString;
+use assuan_pinentry::{
+    ConfirmRequest, ConfirmResult, MessageRequest, PinRequest, PinResult, SecureString,
+};
 
 /// RAII guard that disables terminal echo (`ECHO`) and guarantees restoration
 /// when dropped.

@@ -14,10 +14,10 @@ build:
 	cargo build --release
 
 test:
-	cargo test
+	cargo test --workspace
 
 check:
-	cargo clippy --all-targets -- -D warnings
+	cargo clippy --workspace --all-targets -- -D warnings
 
 install:
 	@if [ ! -f "$(RELEASE_BIN)" ]; then \

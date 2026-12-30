@@ -91,6 +91,10 @@ senentry --demo repeat    # New passphrase with repeat verification & quality ba
 senentry --demo confirm   # 3-button confirmation dialog
 ```
 
+## Reusable Assuan Library (`assuan-pinentry`)
+
+The Assuan pinentry protocol server, codec, `gpg-agent` context parser, and `SecureString` buffer live in their own UI-agnostic library crate at [`crates/assuan-pinentry`](crates/assuan-pinentry/README.md) with no GTK4/libadwaita dependencies. Other Rust projects can depend on it directly and implement `PinentryFrontend` for any GUI, TUI, or custom backend.
+
 ## License
 
 MIT License. See LICENSE

@@ -1,22 +1,57 @@
+//! Assuan pinentry server loop, session state, and frontend trait.
+
 use std::io::{self, BufRead, Write};
 use zeroize::Zeroize;
 
+use crate::codec::{MAX_ASSUAN_LINE, percent_decode, percent_encode_str, strip_mnemonic};
 use crate::context::{CallerInfo, ContextInput, ParsedContext, parse_context};
-use crate::security::SecureString;
+use crate::error::{
+    GPG_ERR_ASS_UNKNOWN_CMD, GPG_ERR_CANCELED, GPG_ERR_INV_VALUE, GPG_ERR_NOT_CONFIRMED,
+    GPG_ERR_TIMEOUT,
+};
+use crate::secret::{SecureString, estimate_passphrase_quality};
 
-/// GPG error source for pinentry (`GPG_ERR_SOURCE_PINENTRY = 5`).
-const GPG_ERR_SOURCE_PINENTRY: u32 = 5 << 24;
+/// Identity metadata advertised by the Assuan server in its initial greeting
+/// and `GETINFO version` / `GETINFO flavor` responses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerInfo {
+    /// Text sent after `OK ` on connection startup.
+    pub greeting: String,
+    /// Value returned for `GETINFO version`.
+    pub version: String,
+    /// Value returned for `GETINFO flavor` (e.g. `"senentry-gtk4"`).
+    pub flavor: String,
+}
 
-pub const GPG_ERR_INV_VALUE: u32 = GPG_ERR_SOURCE_PINENTRY | 55;
-pub const GPG_ERR_TIMEOUT: u32 = GPG_ERR_SOURCE_PINENTRY | 62;
-pub const GPG_ERR_CANCELED: u32 = GPG_ERR_SOURCE_PINENTRY | 99;
-pub const GPG_ERR_NOT_CONFIRMED: u32 = GPG_ERR_SOURCE_PINENTRY | 114;
-pub const GPG_ERR_ASS_UNKNOWN_CMD: u32 = GPG_ERR_SOURCE_PINENTRY | 275;
+impl ServerInfo {
+    /// Creates server identity metadata with a standard greeting banner
+    /// (`"Pleased to meet you, <name> <version>"`).
+    pub fn new(
+        name: impl AsRef<str>,
+        version: impl Into<String>,
+        flavor: impl Into<String>,
+    ) -> Self {
+        let version = version.into();
+        let greeting = format!("Pleased to meet you, {} {}", name.as_ref(), version);
+        Self {
+            greeting,
+            version,
+            flavor: flavor.into(),
+        }
+    }
+}
 
-/// Maximum Assuan protocol line length (bytes) per libassuan spec.
-const MAX_ASSUAN_LINE: usize = 1000;
+impl Default for ServerInfo {
+    fn default() -> Self {
+        Self::new(
+            env!("CARGO_PKG_NAME"),
+            env!("CARGO_PKG_VERSION"),
+            env!("CARGO_PKG_NAME"),
+        )
+    }
+}
 
-/// Request passed to the UI/TTY backend for `GETPIN`.
+/// Request passed to the frontend for `GETPIN`.
 #[derive(Debug, Clone)]
 pub struct PinRequest {
     pub context: ParsedContext,
@@ -42,7 +77,7 @@ pub enum PinResult {
     Timeout,
 }
 
-/// Request passed to the UI/TTY backend for `CONFIRM`.
+/// Request passed to the frontend for `CONFIRM`.
 #[derive(Debug, Clone)]
 pub struct ConfirmRequest {
     pub context: ParsedContext,
@@ -53,7 +88,7 @@ pub struct ConfirmRequest {
     pub timeout_secs: u32,
 }
 
-/// Request passed to the UI/TTY backend for `MESSAGE`.
+/// Request passed to the frontend for `MESSAGE`.
 #[derive(Debug, Clone)]
 pub struct MessageRequest {
     pub context: ParsedContext,
@@ -70,7 +105,7 @@ pub enum ConfirmResult {
     Timeout,
 }
 
-/// Frontend trait implemented by GTK4 UI, TTY fallback, and unit test mocks.
+/// Frontend trait implemented by GUI, TTY, or mock pinentry backends.
 pub trait PinentryFrontend {
     fn get_pin(
         &mut self,
@@ -178,77 +213,22 @@ impl SessionState {
     }
 }
 
-/// Strips GTK/GnuPG underscore mnemonics (e.g., `_OK` -> `OK`, `Foo__Bar` -> `Foo_Bar`).
-pub fn strip_mnemonic(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '_' {
-            if chars.peek() == Some(&'_') {
-                out.push('_');
-                chars.next();
-            }
-            // Otherwise skip single accelerator underscore
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Percent-decodes an Assuan command argument (`%XX` -> byte).
-pub fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
-        {
-            let decoded = (hi << 4) | lo;
-            // Reject embedded NUL bytes for safety.
-            if decoded != 0 {
-                out.push(decoded);
-            }
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// Percent-encodes a valid UTF-8 string for Assuan `D <data>` lines, preserving
-/// multibyte UTF-8 characters as required by GnuPG.
-pub fn percent_encode_str(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() + 16);
-    for ch in input.chars() {
-        match ch {
-            '%' => out.push_str("%25"),
-            '\r' => out.push_str("%0D"),
-            '\n' => out.push_str("%0A"),
-            '\0' => out.push_str("%00"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
+/// Convenience wrapper that runs [`run_server`] over locked `stdin` and `stdout`.
+pub fn run_stdio<F: PinentryFrontend>(
+    info: &ServerInfo,
+    state: SessionState,
+    frontend: &mut F,
+) -> io::Result<()> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    run_server(stdin.lock(), stdout.lock(), info, state, frontend)
 }
 
 /// Runs the Assuan server loop reading from `reader` and writing to `writer`.
 pub fn run_server<R, W, F>(
     mut reader: R,
     mut writer: W,
+    info: &ServerInfo,
     mut state: SessionState,
     frontend: &mut F,
 ) -> io::Result<()>
@@ -257,11 +237,7 @@ where
     W: Write,
     F: PinentryFrontend,
 {
-    writeln!(
-        writer,
-        "OK Pleased to meet you, senentry {}",
-        env!("CARGO_PKG_VERSION")
-    )?;
+    writeln!(writer, "OK {}", info.greeting)?;
     writer.flush()?;
 
     let mut raw_line = String::new();
@@ -389,7 +365,7 @@ where
                 writeln!(writer, "OK")?;
             }
             "GETINFO" => {
-                handle_getinfo(&state, arg_raw, &mut writer)?;
+                handle_getinfo(&state, info, arg_raw, &mut writer)?;
             }
             "CLEARPASSPHRASE" => {
                 writeln!(writer, "OK")?;
@@ -558,7 +534,6 @@ fn write_confirm_result<W: Write>(writer: &mut W, result: ConfirmResult) -> io::
 fn send_secret_data<W: Write>(writer: &mut W, secret: &str) -> io::Result<()> {
     let mut encoded = percent_encode_str(secret);
     let bytes = encoded.as_bytes();
-    // Chunk safely on char boundaries (encoded is valid UTF-8 and <= ~900 bytes per line).
     let mut start = 0;
     while start < bytes.len() {
         let mut end = (start + 900).min(bytes.len());
@@ -583,11 +558,27 @@ fn send_secret_data<W: Write>(writer: &mut W, secret: &str) -> io::Result<()> {
 /// Queries `gpg-agent` for passphrase quality using Assuan `INQUIRE QUALITY`.
 fn inquire_quality<R: BufRead, W: Write>(reader: &mut R, writer: &mut W, candidate: &str) -> i32 {
     let mut encoded = percent_encode_str(candidate);
-    let write_res = writeln!(writer, "INQUIRE QUALITY {encoded}").and_then(|()| writer.flush());
+    let max_arg = MAX_ASSUAN_LINE - "INQUIRE QUALITY ".len();
+    let slice = if encoded.len() > max_arg {
+        let bytes = encoded.as_bytes();
+        let mut end = max_arg;
+        while end > 0 && !encoded.is_char_boundary(end) {
+            end -= 1;
+        }
+        if bytes.get(end.saturating_sub(1)) == Some(&b'%') {
+            end -= 1;
+        } else if bytes.get(end.saturating_sub(2)) == Some(&b'%') {
+            end -= 2;
+        }
+        &encoded[..end]
+    } else {
+        encoded.as_str()
+    };
+    let write_res = writeln!(writer, "INQUIRE QUALITY {slice}").and_then(|()| writer.flush());
     encoded.zeroize();
 
     if write_res.is_err() {
-        return crate::security::estimate_passphrase_quality(candidate);
+        return estimate_passphrase_quality(candidate);
     }
 
     let mut line = String::new();
@@ -609,7 +600,7 @@ fn inquire_quality<R: BufRead, W: Write>(reader: &mut R, writer: &mut W, candida
         }
     }
 
-    score.unwrap_or_else(|| crate::security::estimate_passphrase_quality(candidate))
+    score.unwrap_or_else(|| estimate_passphrase_quality(candidate))
 }
 
 fn handle_option(state: &mut SessionState, arg: &str) {
@@ -643,18 +634,23 @@ fn handle_option(state: &mut SessionState, arg: &str) {
     }
 }
 
-fn handle_getinfo<W: Write>(state: &SessionState, arg: &str, writer: &mut W) -> io::Result<()> {
+fn handle_getinfo<W: Write>(
+    state: &SessionState,
+    info: &ServerInfo,
+    arg: &str,
+    writer: &mut W,
+) -> io::Result<()> {
     match arg.trim() {
         "pid" => {
             writeln!(writer, "D {}", std::process::id())?;
             writeln!(writer, "OK")
         }
         "version" => {
-            writeln!(writer, "D {}", env!("CARGO_PKG_VERSION"))?;
+            writeln!(writer, "D {}", info.version)?;
             writeln!(writer, "OK")
         }
         "flavor" => {
-            writeln!(writer, "D senentry-gtk4")?;
+            writeln!(writer, "D {}", info.flavor)?;
             writeln!(writer, "OK")
         }
         "ttyinfo" => {
@@ -707,13 +703,6 @@ mod tests {
     }
 
     #[test]
-    fn percent_decode_and_encode_roundtrip() {
-        assert_eq!(percent_decode("Line1%0ALine2%25ok"), "Line1\nLine2%ok");
-        assert_eq!(percent_encode_str("p@ss%1\n2\r3"), "p@ss%251%0A2%0D3");
-        assert_eq!(percent_encode_str("üñîçødé"), "üñîçødé");
-    }
-
-    #[test]
     fn assuan_getpin_yubikey_session() {
         let script = "\
 OPTION ttyname=/dev/pts/1\n\
@@ -729,9 +718,18 @@ BYE\n";
             confirm_response: ConfirmResult::Confirmed,
             last_pin_req: None,
         };
+        let info = ServerInfo::new("test-pinentry", "1.2.3", "test-flavor");
 
-        run_server(Cursor::new(script), &mut out, SessionState::new(), &mut mock).unwrap();
+        run_server(
+            Cursor::new(script),
+            &mut out,
+            &info,
+            SessionState::new(),
+            &mut mock,
+        )
+        .unwrap();
         let response = String::from_utf8(out).unwrap();
+        assert!(response.starts_with("OK Pleased to meet you, test-pinentry 1.2.3\n"));
         assert!(response.contains("D 123456\nOK\n"));
         assert!(response.contains("OK closing connection\n"));
 
@@ -750,7 +748,14 @@ BYE\n";
             last_pin_req: None,
         };
 
-        run_server(Cursor::new(script), &mut out, SessionState::new(), &mut mock).unwrap();
+        run_server(
+            Cursor::new(script),
+            &mut out,
+            &ServerInfo::default(),
+            SessionState::new(),
+            &mut mock,
+        )
+        .unwrap();
         let response = String::from_utf8(out).unwrap();
         assert!(response.contains("ERR 83886179 Operation cancelled <Pinentry>"));
     }
@@ -765,24 +770,40 @@ BYE\n";
             last_pin_req: None,
         };
 
-        run_server(Cursor::new(script), &mut out, SessionState::new(), &mut mock).unwrap();
+        run_server(
+            Cursor::new(script),
+            &mut out,
+            &ServerInfo::default(),
+            SessionState::new(),
+            &mut mock,
+        )
+        .unwrap();
         let response = String::from_utf8(out).unwrap();
         assert!(response.contains("S PIN_REPEATED\nD new%25pin\nOK\n"));
     }
 
     #[test]
     fn assuan_confirm_not_confirmed_and_getinfo() {
-        let script = "GETINFO flavor\nSETNOTOK _Deny\nCONFIRM\nBYE\n";
+        let script = "GETINFO flavor\nGETINFO version\nSETNOTOK _Deny\nCONFIRM\nBYE\n";
         let mut out = Vec::new();
         let mut mock = MockFrontend {
             pin_response: None,
             confirm_response: ConfirmResult::NotConfirmed,
             last_pin_req: None,
         };
+        let info = ServerInfo::new("senentry", "0.1.0", "senentry-gtk4");
 
-        run_server(Cursor::new(script), &mut out, SessionState::new(), &mut mock).unwrap();
+        run_server(
+            Cursor::new(script),
+            &mut out,
+            &info,
+            SessionState::new(),
+            &mut mock,
+        )
+        .unwrap();
         let response = String::from_utf8(out).unwrap();
         assert!(response.contains("D senentry-gtk4\nOK\n"));
+        assert!(response.contains("D 0.1.0\nOK\n"));
         assert!(response.contains("ERR 83886194 Not confirmed <Pinentry>"));
     }
 }

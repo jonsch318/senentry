@@ -10,11 +10,11 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use crate::assuan::{
-    ConfirmRequest, ConfirmResult, MessageRequest, PinRequest, PinResult, PinentryFrontend,
+use assuan_pinentry::{
+    ConfirmRequest, ConfirmResult, MessageRequest, MetadataField, OperationKind, ParsedContext,
+    PinRequest, PinResult, PinentryFrontend, SecureString,
 };
-use crate::context::{MetadataField, ParsedContext};
-use crate::security::{self, SecureString};
+use crate::security;
 use crate::tty;
 
 const STYLE_CSS: &str = include_str!("style.css");
@@ -137,6 +137,31 @@ fn harden_password_row(row: &adw::PasswordEntryRow, is_pin: bool) {
     );
 }
 
+/// Ordered list of standard freedesktop/Adwaita symbolic icon candidates.
+/// The UI picks the first one available in the active `gtk4::IconTheme`.
+fn icon_candidates_for_kind(kind: OperationKind) -> &'static [&'static str] {
+    match kind {
+        OperationKind::Smartcard => &[
+            "auth-smartcard-symbolic",
+            "security-high-symbolic",
+            "dialog-password-symbolic",
+        ],
+        OperationKind::SshKey => &[
+            "utilities-terminal-symbolic",
+            "channel-secure-symbolic",
+            "dialog-password-symbolic",
+        ],
+        OperationKind::OpenPgpKey => &[
+            "dialog-password-symbolic",
+            "channel-secure-symbolic",
+            "security-high-symbolic",
+        ],
+        OperationKind::Confirm => &["dialog-question-symbolic", "security-high-symbolic"],
+        OperationKind::Message => &["dialog-information-symbolic", "security-high-symbolic"],
+        OperationKind::Generic => &["channel-secure-symbolic", "dialog-password-symbolic"],
+    }
+}
+
 /// Resolves the first available symbolic icon from `candidates` in the active
 /// GTK icon theme so we never display a broken/missing icon placeholder.
 fn resolve_icon_name(candidates: &[&'static str]) -> &'static str {
@@ -218,7 +243,7 @@ fn build_header_and_summary(
         icon_frame.add_css_class("warning-tint");
     }
 
-    let icon_name = resolve_icon_name(ctx.kind.icon_candidates());
+    let icon_name = resolve_icon_name(icon_candidates_for_kind(ctx.kind));
     let icon = gtk4::Image::from_icon_name(icon_name);
     icon.set_pixel_size(26);
     icon.set_halign(gtk4::Align::Center);

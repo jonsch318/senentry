@@ -1,3 +1,6 @@
+//! Structured context parser for `gpg-agent` descriptions, keyinfo, errors,
+//! and caller process metadata (`OPTION owner`).
+
 use std::fs;
 use std::path::Path;
 
@@ -10,33 +13,6 @@ pub enum OperationKind {
     Confirm,
     Message,
     Generic,
-}
-
-impl OperationKind {
-    /// Ordered list of standard freedesktop/Adwaita symbolic icon candidates.
-    /// The UI picks the first one available in the active `gtk4::IconTheme`.
-    pub fn icon_candidates(self) -> &'static [&'static str] {
-        match self {
-            Self::Smartcard => &[
-                "auth-smartcard-symbolic",
-                "security-high-symbolic",
-                "dialog-password-symbolic",
-            ],
-            Self::SshKey => &[
-                "utilities-terminal-symbolic",
-                "channel-secure-symbolic",
-                "dialog-password-symbolic",
-            ],
-            Self::OpenPgpKey => &[
-                "dialog-password-symbolic",
-                "channel-secure-symbolic",
-                "security-high-symbolic",
-            ],
-            Self::Confirm => &["dialog-question-symbolic", "security-high-symbolic"],
-            Self::Message => &["dialog-information-symbolic", "security-high-symbolic"],
-            Self::Generic => &["channel-secure-symbolic", "dialog-password-symbolic"],
-        }
-    }
 }
 
 /// Information about the local process that initiated the GPG/SSH request,
@@ -52,7 +28,7 @@ pub struct CallerInfo {
 
 impl CallerInfo {
     /// Parses `OPTION owner=<pid>/<uid>/<hostname>` and safely inspects
-    /// `/proc/<pid>` to identify the requesting application.
+    /// `/proc/<pid>` (on systems with procfs) to identify the requesting application.
     pub fn from_owner_option(raw: &str) -> Option<Self> {
         let mut parts = raw.trim().splitn(3, '/');
         let pid: u32 = parts.next()?.parse().ok()?;
@@ -70,15 +46,16 @@ impl CallerInfo {
         })
     }
 
-    /// Short, friendly application name (e.g. "git", "ssh", "gpg") if known.
+    /// Short, friendly application name (e.g. `"git"`, `"ssh"`, `"gpg"`) if known
+    /// and not the current pinentry process itself.
     pub fn friendly_app_name(&self) -> Option<&str> {
-        self.process_name.as_deref().filter(|name| {
-            // Avoid showing "senentry" itself during demo runs as if it were a remote caller.
-            !name.is_empty() && *name != "senentry"
-        })
+        if self.pid == std::process::id() {
+            return None;
+        }
+        self.process_name.as_deref().filter(|name| !name.is_empty())
     }
 
-    /// Full one-line process summary for the technical Details section.
+    /// Full one-line process summary for technical details.
     pub fn display_string(&self) -> String {
         match (&self.process_name, &self.command_summary) {
             (Some(name), Some(cmd)) if cmd != name => format!("{name} ({cmd}, PID {})", self.pid),
@@ -125,7 +102,11 @@ fn inspect_process(pid: u32) -> (Option<String>, Option<String>) {
             }
             let joined = formatted.join(" ");
             if joined.len() > 48 {
-                Some(format!("{}…", &joined[..47]))
+                let mut end = 47;
+                while end > 0 && !joined.is_char_boundary(end) {
+                    end -= 1;
+                }
+                Some(format!("{}…", &joined[..end]))
             } else {
                 Some(joined)
             }
@@ -151,15 +132,15 @@ pub struct ParsedContext {
     pub explanation: String,
     /// Essential 1–2 rows shown by default so the dialog stays calm and scannable.
     pub primary_fields: Vec<MetadataField>,
-    /// Technical/secondary metadata tucked inside the collapsed "Details" expander.
+    /// Technical/secondary metadata suitable for a collapsed "Details" section.
     pub detail_fields: Vec<MetadataField>,
-    /// Verbatim `SETDESC` from `gpg-agent`, kept available inside "Details".
+    /// Verbatim `SETDESC` from `gpg-agent`.
     pub raw_description: Option<String>,
     pub is_pin: bool,
     pub tries_remaining: Option<u32>,
 }
 
-/// Input bundle passed to the context parser.
+/// Input bundle passed to [`parse_context`].
 #[derive(Debug, Default)]
 pub struct ContextInput<'a> {
     pub title: Option<&'a str>,
@@ -173,7 +154,7 @@ pub struct ContextInput<'a> {
 }
 
 /// Parses `gpg-agent`'s raw `SETDESC`, `SETKEYINFO`, `SETPROMPT`, `SETERROR`,
-/// and `OPTION owner` into a clean, structured view model for the UI.
+/// and `OPTION owner` into a clean, structured view model for any frontend.
 pub fn parse_context(input: &ContextInput<'_>) -> ParsedContext {
     let desc = input.description.unwrap_or("").trim();
     let prompt = input.prompt.unwrap_or("").trim();
@@ -196,7 +177,7 @@ pub fn parse_context(input: &ContextInput<'_>) -> ParsedContext {
         parse_description_fields(desc, &mut primary_fields, &mut detail_fields);
     }
 
-    // 4. Add Keygrip / Keyinfo to technical details (not cluttering the default view).
+    // 4. Add Keygrip / Keyinfo to technical details.
     if !keyinfo.is_empty() && keyinfo != "--clear" {
         let (prefix_label, grip) = if let Some(rest) = keyinfo.strip_prefix("s/") {
             ("SSH Keygrip", rest)
@@ -261,7 +242,7 @@ fn detect_kind(input: &ContextInput<'_>, desc: &str, prompt: &str, keyinfo: &str
     let desc_lower = desc.to_ascii_lowercase();
     let prompt_lower = prompt.to_ascii_lowercase();
 
-    // Check SSH first so SSH-on-YubiKey clearly explains SSH authentication!
+    // Check SSH first so SSH-on-YubiKey clearly explains SSH authentication.
     if keyinfo.starts_with("s/")
         || desc_lower.contains("ssh key")
         || desc_lower.contains("ssh-agent")
@@ -376,7 +357,6 @@ fn build_explanation(
             }
         }
         OperationKind::Confirm | OperationKind::Message => {
-            // For confirmations and messages, show the first paragraph clearly.
             first_paragraph(desc).unwrap_or_else(|| "Please confirm this security action.".to_string())
         }
         OperationKind::Generic => {
@@ -500,7 +480,6 @@ fn parse_description_fields(
         }
     }
 
-    // Build concise primary fields (at most 2 clean rows by default).
     if let Some(id) = identity {
         primary_fields.push(MetadataField {
             label: "Identity".to_string(),
@@ -516,8 +495,11 @@ fn parse_description_fields(
         });
     }
     if let Some(fp) = fingerprint {
-        let short_fp = if fp.len() > 24 {
-            format!("{}…{}", &fp[..16], &fp[fp.len() - 6..])
+        let char_count = fp.chars().count();
+        let short_fp = if char_count > 24 {
+            let head: String = fp.chars().take(16).collect();
+            let tail: String = fp.chars().skip(char_count - 6).collect();
+            format!("{head}…{tail}")
         } else {
             fp.clone()
         };
@@ -526,7 +508,7 @@ fn parse_description_fields(
             value: short_fp,
             monospace: true,
         });
-        if fp.len() > 24 {
+        if char_count > 24 {
             detail_fields.insert(
                 0,
                 MetadataField {
@@ -571,9 +553,9 @@ fn parse_description_fields(
 }
 
 /// Parses remaining tries from common GnuPG error strings, such as:
-/// - "Bad PIN (try 2 of 3)" -> Some(2)
-/// - "Bad PIN (1 try remaining)" -> Some(1)
-/// - "PIN blocked" -> Some(0)
+/// - `"Bad PIN (try 2 of 3)"` -> `Some(2)`
+/// - `"Bad PIN (1 try remaining)"` -> `Some(1)`
+/// - `"PIN blocked"` -> `Some(0)`
 pub fn parse_tries_remaining(error: &str) -> Option<u32> {
     let lower = error.to_ascii_lowercase();
     if lower.contains("blocked") || lower.contains("locked") {
