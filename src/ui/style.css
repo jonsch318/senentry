@@ -1,0 +1,101 @@
+/* senentry — Modern GTK4 + libadwaita styling */
+
+.senentry-window {
+    background-color: var(--window-bg-color);
+}
+
+.senentry-hero-icon {
+    min-width: 54px;
+    min-height: 54px;
+    border-radius: 16px;
+    background-color: color-mix(in srgb, var(--accent-bg-color) 16%, transparent);
+    color: var(--accent-color);
+}
+
+.senentry-hero-icon.warning-tint {
+    background-color: color-mix(in srgb, var(--warning-bg-color) 20%, transparent);
+    color: var(--warning-color);
+}
+
+.senentry-hero-icon.error-tint {
+    background-color: color-mix(in srgb, var(--error-bg-color) 20%, transparent);
+    color: var(--error-color);
+}
+
+.senentry-explanation {
+    font-size: 0.96em;
+    opacity: 0.84;
+}
+
+.senentry-error-banner {
+    padding: 10px 14px;
+    border-radius: 12px;
+    background-color: color-mix(in srgb, var(--error-bg-color) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--error-bg-color) 35%, transparent);
+    color: var(--error-color);
+}
+
+.senentry-capslock-pill {
+    padding: 6px 12px;
+    border-radius: 10px;
+    background-color: color-mix(in srgb, var(--warning-bg-color) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning-bg-color) 32%, transparent);
+    color: var(--warning-color);
+    font-size: 0.88em;
+    font-weight: 600;
+}
+
+.senentry-meta-label {
+    font-size: 0.84em;
+    opacity: 0.72;
+}
+
+.senentry-meta-value {
+    font-size: 0.92em;
+    font-weight: 500;
+}
+
+.senentry-meta-value.mono {
+    font-family: monospace;
+    font-size: 0.88em;
+}
+
+.senentry-raw-expander {
+    font-size: 0.86em;
+    opacity: 0.78;
+}
+
+.senentry-raw-box {
+    padding: 8px 12px;
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--view-fg-color) 6%, transparent);
+    font-family: monospace;
+    font-size: 0.82em;
+}
+
+.senentry-quality-bar block.filled.low {
+    background-color: var(--error-bg-color);
+}
+
+.senentry-quality-bar block.filled.medium {
+    background-color: var(--warning-bg-color);
+}
+
+.senentry-quality-bar block.filled.high {
+    background-color: var(--success-bg-color);
+}
+
+.senentry-timeout-bar trough {
+    min-height: 4px;
+    border-radius: 999px;
+}
+
+.senentry-timeout-bar progress {
+    min-height: 4px;
+    border-radius: 999px;
+}
+
+.senentry-action-btn {
+    min-height: 38px;
+    font-weight: 600;
+}

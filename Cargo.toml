@@ -1,0 +1,32 @@
+[package]
+name = "senentry"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Fast, secure, modern GTK4/libadwaita pinentry for GnuPG, YubiKey, and SSH"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["pinentry", "gpg", "yubikey", "gtk4", "security"]
+categories = ["command-line-utilities", "gui", "cryptography"]
+
+[[bin]]
+name = "senentry"
+path = "src/main.rs"
+
+[dependencies]
+# GTK4 + libadwaita (newest GTK4/Adwaita standards)
+gtk4 = { version = "0.11", features = ["v4_18"] }
+libadwaita = { version = "0.9", features = ["v1_7"] }
+
+# Security: guaranteed memory zeroization for PINs and passphrases
+zeroize = { version = "1.8", features = ["derive"] }
+
+# Low-level OS security primitives (prctl, setrlimit, mlock, termios)
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
